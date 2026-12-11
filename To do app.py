@@ -5,6 +5,52 @@ from PyQt5.QtGui import QKeySequence
 
 import themes
 
+import sqlite3
+
+conn = sqlite3.connect("app_data.db")
+
+cursor = conn.cursor()
+
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS tasks (
+        task_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_name VARCHAR CHECK (LENGTH (task_name <= 50) ),
+        is_done BOOLEAN NOT NULL DEFAULT 0 CHECK (is_done = 0 or is_done = 1)
+    );
+""")
+
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS settings (
+        setting_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        is_dark_mode BOOLEAN NOT NULL DEFAULT 0 CHECK (is_dark_mode = 0 or is_dark_mode = 1)
+    );
+""")
+
+cursor.execute("SELECT * FROM tasks;")
+
+data = cursor.fetchall()
+
+print(data)
+
+for name in data:
+    print(name[1])
+    
+cursor.execute("SELECT * FROM settings")
+
+setting_data = cursor.fetchone()
+
+if not setting_data:
+    cursor.execute("""
+        INSERT INTO settings (setting_id)
+        VALUES (1);
+    """)
+
+cursor.execute("SELECT * FROM settings")
+
+setting_data = cursor.fetchone()
+
+print(setting_data)
+
 class Home(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -23,7 +69,7 @@ class Home(QMainWindow):
 
         self.funcs()
 
-        self.stylings()
+        self.load_data()
 
     def wids_lays(self):
         self.main_wid = QWidget()
@@ -118,12 +164,22 @@ class Home(QMainWindow):
 
         self.scroll_area.setWidget(self.wid4)
         self.scroll_area.setWidgetResizable(True)
-        
+
+    def load_data(self):
+        for task in data:
+            self.add_task(task_id=task[0], task_name=task[1], is_done=task[2], save=False)
+
+        if setting_data[1] == 1:
+            self.theme_changer()
+
+        elif setting_data[1] == 0:
+            self.theme_toggle_condition = False
+            self.theme_changer()
 
     def task_count_update(self):
         self.task_count.setText(f"Number of tasks to do: {len(self.tasks_remaining)}")
 
-    def tasks_remaining_update(self, name,bool):
+    def tasks_remaining_update(self, name, bool):
         if bool:
             self.tasks_remaining.remove(name)
 
@@ -168,21 +224,23 @@ class Home(QMainWindow):
             )
 
             if reply == QMessageBox.Yes:
-                self.add_task(task_name=task_name)
+                self.add_task(task_name=task_name, save=True)
 
             else:
                 pass
 
         else:
-            self.add_task(task_name=task_name)
+            self.add_task(task_name=task_name, save=True)
 
-    def add_task(self, task_name):
-        task = Tasks(name=task_name, mainwinodow=self)
-                        
-        self.lay4.insertWidget(0, task)
-        
+    def add_task(self, task_name, save, is_done=0, task_id=None):
+        if save:
+            task_id = self.save_data(task_name=task_name)
+
         self.tasks.append(task_name)
         self.tasks_remaining.append(task_name)
+        
+        task = Tasks(id=task_id, name=task_name, is_done=is_done, mainwinodow=self)
+        self.lay4.insertWidget(0, task)
         self.tasks_widgets.append(task)
 
         self.task_name_error.setHidden(True)
@@ -195,8 +253,22 @@ class Home(QMainWindow):
         
         print(self.tasks)
         print(len(self.tasks))
+            
+    def save_data(self, task_name):
+        cursor.execute(f"""
+            INSERT INTO tasks (task_name)
+            VALUES (?);
+        """, (task_name,))
 
-    def remove_task(self, name, widget):
+        cursor.execute("SELECT * FROM tasks;")
+
+        data = cursor.fetchall()
+
+        id = data[-1][0]
+
+        return id
+
+    def remove_task(self, task_id, name, widget):
         print("Before: ", self.tasks)
         print("Before: ", self.tasks_widgets)
         self.tasks.remove(name)
@@ -207,6 +279,12 @@ class Home(QMainWindow):
 
         print("After: ", self.tasks)
         print("After: ", self.tasks_widgets)
+
+        cursor.execute(f"""
+            DELETE FROM tasks
+            WHERE task_id = "{task_id}";
+        """)
+        
         self.task_count_update()
 
     def stylings(self):
@@ -216,6 +294,12 @@ class Home(QMainWindow):
         if self.theme_toggle_condition:
             self.setStyleSheet(themes.dark_mode)
             self.theme_toggle_condition = False
+
+            cursor.execute("""
+                UPDATE settings
+                SET is_dark_mode = 1
+                WHERE setting_id = 1;
+            """)
 
             if self.tasks_widgets:
                 for task in self.tasks_widgets:
@@ -228,6 +312,12 @@ class Home(QMainWindow):
             self.setStyleSheet(themes.light_mode)
             self.theme_toggle_condition = True
 
+            cursor.execute("""
+                UPDATE settings
+                SET is_dark_mode = 0
+                WHERE setting_id = 1;
+            """)
+
             if self.tasks_widgets:
                 for task in self.tasks_widgets:
                     task.theme_changer(self.theme_toggle_condition)
@@ -235,7 +325,7 @@ class Home(QMainWindow):
             else:
                 pass
 
-    def change_task_name(self, old_name, new_name, task):
+    def change_task_name(self, old_name, new_name, task_id):
         print("Before: ", self.tasks)
 
         index = self.tasks.index(old_name)
@@ -254,11 +344,22 @@ class Home(QMainWindow):
 
         print("After: ", self.tasks_remaining)
 
+        #############################################################
+
+        cursor.execute(f"""
+            UPDATE tasks
+            SET task_name = "{new_name}"
+            WHERE task_id = {task_id};
+        """)
+
 class Tasks(QWidget):
-    def __init__(self, name, mainwinodow):
+    def __init__(self, id, name, mainwinodow, is_done=0):
         super().__init__()
 
+        self.id = id
         self.name = name
+        self.is_done = is_done
+        
         self.mainwindow = mainwinodow
 
         self.main_lay = QVBoxLayout()
@@ -342,6 +443,9 @@ class Tasks(QWidget):
         
         self.theme_changer(bool=self.mainwindow.theme_toggle_condition)
 
+        if is_done == 1:
+            self.done_click()
+            
     def delete_click(self):
         reply = QMessageBox.warning(
             None,
@@ -353,7 +457,7 @@ class Tasks(QWidget):
 
         if reply == QMessageBox.Yes:
             self.deleteLater()
-            self.mainwindow.remove_task(self.name, self)
+            self.mainwindow.remove_task(self.id, self.name, self)
             
         else:
             pass
@@ -367,6 +471,12 @@ class Tasks(QWidget):
 
         self.mainwindow.tasks_remaining_update(self.name, True)
 
+        cursor.execute("""
+            UPDATE tasks
+            SET is_done = 1
+            WHERE task_id = ?;
+        """, (self.id,))
+
     def undone_click(self):
         self.label.setText(self.name)
 
@@ -375,6 +485,12 @@ class Tasks(QWidget):
         self.done.setHidden(False)
 
         self.mainwindow.tasks_remaining_update(self.name, False)
+
+        cursor.execute("""
+            UPDATE tasks
+            SET is_done = 0
+            WHERE task_id = ?;
+        """, (self.id,))
 
     def edit_click(self):
         self.label.setHidden(True)
@@ -429,7 +545,7 @@ class Tasks(QWidget):
         self.edit_name.setHidden(True)
         self.save_button.setHidden(True)
 
-        self.mainwindow.change_task_name(old_name=self.old_name, new_name=self.name, task=self)
+        self.mainwindow.change_task_name(old_name=self.old_name, new_name=self.name, task_id=self.id)
 
     def theme_changer(self, bool):
         if bool:
@@ -640,4 +756,7 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     home = Home()
     home.show()
-    sys.exit(app.exec_())
+    app.exec_()
+
+conn.commit()
+conn.close()
