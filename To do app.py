@@ -14,7 +14,7 @@ cursor = conn.cursor()
 cursor.execute("""
     CREATE TABLE IF NOT EXISTS tasks (
         task_id INTEGER PRIMARY KEY AUTOINCREMENT,
-        task_name VARCHAR CHECK (LENGTH (task_name <= 50) ),
+        task_name VARCHAR CHECK (LENGTH(task_name) <= 50),
         is_done BOOLEAN NOT NULL DEFAULT 0 CHECK (is_done = 0 or is_done = 1)
     );
 """)
@@ -280,10 +280,10 @@ class Home(QMainWindow):
         print("After: ", self.tasks)
         print("After: ", self.tasks_widgets)
 
-        cursor.execute(f"""
+        cursor.execute("""
             DELETE FROM tasks
-            WHERE task_id = "{task_id}";
-        """)
+            WHERE task_id = ?;
+        """, (task_id,))
         
         self.task_count_update()
 
@@ -346,11 +346,11 @@ class Home(QMainWindow):
 
         #############################################################
 
-        cursor.execute(f"""
+        cursor.execute("""
             UPDATE tasks
-            SET task_name = "{new_name}"
-            WHERE task_id = {task_id};
-        """)
+            SET task_name = ?
+            WHERE task_id = ?;
+        """, (new_name, task_id))
 
 class Tasks(QWidget):
     def __init__(self, id, name, mainwinodow, is_done=0):
