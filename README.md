@@ -84,8 +84,6 @@ This project helped me practice and improve my Python programming skills, especi
 
 Some ideas for future updates:
 
-- Save tasks so they remain available after closing the application.
-- Add task editing functionality.
 - Add deadlines and priorities.
 - Improve the overall user interface.
 
